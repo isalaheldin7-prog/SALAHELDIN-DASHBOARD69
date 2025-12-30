@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trading Journal Pro</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{
+ --bg:#020617;--card:#0f172a;--side:#020617;
+ --accent:#22c55e;--danger:#ef4444;--warn:#eab308;
+ --text:#e5e7eb;--muted:#94a3b8;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:Cairo;background:var(--bg);color:var(--text)}
+
+.menu-btn{position:fixed;top:10px;left:10px;font-size:22px;cursor:pointer;background:var(--card);padding:6px 12px;border-radius:8px;z-index:999}
+
+.sidebar{position:fixed;top:0;left:-260px;width:260px;height:100%;background:var(--side);padding:20px;transition:.3s;overflow-y:auto;z-index:1000}
+.sidebar.show{left:0}
+.sidebar button{width:100%;margin:6px 0;padding:10px;background:#111827;border:none;color:#fff;border-radius:6px;cursor:pointer;text-align:right}
+
+.main{padding:10px; padding-top: 50px;}
+.card{background:var(--card);padding:15px;border-radius:12px;margin-bottom:10px;box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1)}
+.hidden{display:none}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.stat{border-right:3px solid var(--accent);padding-right:10px}
+.stat.red{border-color:var(--danger)}
+
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.form input,.form select,.form textarea{padding:10px;border-radius:6px;background:#1f2937;border:1px solid #374151;color:#fff}
+.form button{grid-column:1/-1;background:var(--accent);padding:10px;border:none;border-radius:6px;font-weight:bold;cursor:pointer;transition: 0.2s;}
+.form button:hover{opacity: 0.9;}
+
+/* Trade Log */
+#log table{width:100%;border-collapse:collapse;}
+#log th,#log td{padding:8px;text-align:center;border-bottom:1px solid #333;font-size:12px}
+#log button{background:none;border:none;color:#ef4444;cursor:pointer}
+
+/* Calendar */
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px}
+.day{background:#020617;padding:6px;border-radius:6px;text-align:center;font-size:10px;min-height:45px;display:flex;flex-direction:column;justify-content:center}
+.day.win{background:#14532d; border: 1px solid var(--accent)}
+.day.loss{background:#7f1d1d; border: 1px solid var(--danger)}
+.day-name{text-align:center;color:var(--accent);font-weight:bold}
+
+/* Improved Gauge Styling */
+.gauge-container { display: flex; flex-wrap: wrap; gap: 20px; justify-content: space-around; margin-top: 15px; }
+.gauge-box { text-align: center; background: rgba(0,0,0,0.2); padding: 10px; border-radius: 10px; }
+.gauge{position:relative;width:120px;height:60px;overflow:hidden; margin: 0 auto;}
+.arc{position:absolute;width:120px;height:120px;border-radius:50%;top:0;left:0;clip-path:inset(0 0 50% 0);background: #334155;transition:all 1s cubic-bezier(0.4, 0, 0.2, 1);}
+.needle{position:absolute;width:3px;height:55px;background:#fff;bottom:0;left:50%;transform-origin:bottom;transform:rotate(-90deg);transition: transform 1s cubic-bezier(0.4, 0, 0.2, 1);z-index: 2; border-radius: 5px;}
+.gauge-label{font-size:12px;margin-top:5px;color:var(--muted); font-weight: bold;}
+
+.btn-export { background: #3b82f6 !important; margin-top: 10px; }
+</style>
+</head>
+<body>
+
+<span class="menu-btn" onclick="toggleMenu()">☰</span>
+<div class="sidebar" id="sidebar">
+ <button onclick="show('dash')">لوحة التحكم</button>
+ <button onclick="show('add')">إضافة صفقة</button>
+ <button onclick="show('risk')">إدارة المخاطر</button>
+ <button onclick="show('log')">سجل الصفقات</button>
+ <button onclick="show('chart')">الرسوم البيانية</button>
+ <button onclick="show('calendar')">التقويم</button>
+ <button onclick="show('settings')">الإعدادات</button>
+ <button onclick="show('ai')">المساعد الذكي</button>
+</div>
+
+<div class="main">
+
+<div id="dash" class="card">
+<h3>الداشبورد</h3>
+<div class="cards">
+ <div class="stat"><small>رأس المال</small><h2 id="capDash">0</h2></div>
+ <div class="stat"><small>صافي الربح %</small><h2 id="netDash">0%</h2></div>
+ <div class="stat red"><small>أقصى تراجع</small><h2 id="ddDash">0%</h2></div>
+</div>
+
+<div class="gauge-container">
+ <div class="gauge-box">
+  <div class="gauge">
+   <div class="arc" id="winRateArc"></div>
+   <div class="needle" id="winRateNeedle"></div>
+  </div>
+  <div class="gauge-label">نسبة النجاح %</div>
+  <div id="winRateTxt" style="font-weight:bold; color:var(--accent)">0%</div>
+ </div>
+ <div class="gauge-box">
+  <div class="gauge">
+   <div class="arc" id="riskArc"></div>
+   <div class="needle" id="riskNeedle"></div>
+  </div>
+  <div class="gauge-label">عامل الربح</div>
+  <div id="profitFactorTxt" style="font-weight:bold; color:var(--warn)">0</div>
+ </div>
+</div>
+</div>
+
+<div id="risk" class="card hidden">
+<h3>حاسبة إدارة المخاطر</h3>
+<div class="form">
+ <input type="number" id="riskCap" placeholder="رأس المال الحالي">
+ <input type="number" id="riskPct" placeholder="المخاطرة لكل صفقة %">
+ <input type="number" id="slPips" placeholder="وقف الخسارة (Pips/Points)">
+ <button onclick="calcRisk()">احسب حجم اللوت</button>
+ <div id="riskResult" style="grid-column:1/-1; background:#111827; padding:10px; border-radius:8px; text-align:center">
+  قم بإدخال البيانات للحصول على التوصية
+ </div>
+</div>
+</div>
+
+<div id="add" class="card hidden">
+<h3>إضافة صفقة جديدة</h3>
+<div class="form">
+ <input type="date" id="date">
+ <input type="time" id="entryTime">
+ <input type="text" id="symbol" placeholder="الرمز (مثال: Gold)">
+ <select id="market"><option>Futures</option><option>Forex</option><option>Crypto</option></select>
+ <input type="number" id="entry" placeholder="سعر الدخول">
+ <input type="number" id="exit" placeholder="سعر الخروج">
+ <select id="side"><option value="Buy">الشراء (Long)</option><option value="Sell">البيع (Short)</option></select>
+ <input type="number" id="pnl" placeholder="الربح/الخسارة $" readonly>
+ <button onclick="addTrade()">حفظ الصفقة</button>
+</div>
+</div>
+
+<div id="log" class="card hidden">
+<div style="display:flex; justify-content:space-between; align-items:center">
+ <h3>سجل الصفقات</h3>
+ <button onclick="exportToExcel()" class="btn-export" style="padding:5px 10px; border-radius:5px; border:none; color:white; cursor:pointer">تصدير Excel</button>
+</div>
+<div style="overflow-x:auto">
+ <table>
+  <thead>
+   <tr><th>التاريخ</th><th>الرمز</th><th>النوع</th><th>PnL</th><th>✖</th></tr>
+  </thead>
+  <tbody id="tbody"></tbody>
+ </table>
+</div>
+</div>
+
+<div id="chart" class="card hidden">
+<h3>منحنى النمو (Equity Curve)</h3>
+<canvas id="equity"></canvas>
+</div>
+
+<div id="calendar" class="card hidden">
+<div class="cal-nav">
+ <button onclick="prevMonth()">‹</button>
+ <span id="calMonth"></span>
+ <button onclick="nextMonth()">›</button>
+</div>
+<div class="calendar" id="cal"></div>
+</div>
+
+<div id="settings" class="card hidden">
+<h3>الإعدادات</h3>
+<div class="form">
+ <label>رأس المال الأولي:</label>
+ <input type="number" id="setCapital">
+ <label>نسبة العمولة/المدفوعات %:</label>
+ <input type="number" id="setPayout">
+ <button onclick="saveSettings()">حفظ التعديلات</button>
+</div>
+</div>
+
+<div id="ai" class="card hidden">
+<h3>المساعد الذكي (AI Analysis)</h3>
+<div id="aiOut" style="background:#111827; padding:15px; border-radius:8px; margin-bottom:10px; min-height:50px; font-size:14px; line-height:1.6">
+ اضغط على الزر لتحليل أداء تداولاتك...
+</div>
+<button onclick="askAI()" style="width:100%; background:var(--warn); border:none; padding:10px; border-radius:6px; cursor:pointer; font-weight:bold">تحليل الصفقات برمجياً</button>
+</div>
+
+</div>
+
+<script>
+let trades=JSON.parse(localStorage.getItem("trades"))||[];
+let capital=+localStorage.getItem("capital")||1000;
+let payout=+localStorage.getItem("payout")||1;
+let chart,calDate=new Date();
+
+// تحديث القيم عند التحميل
+document.getElementById('setCapital').value = capital;
+document.getElementById('setPayout').value = payout;
+document.getElementById('riskCap').value = capital;
+
+["entry","exit","side"].forEach(id=>document.getElementById(id).addEventListener("input",calcPnL));
+
+function calcPnL(){
+ let ent = +document.getElementById('entry').value;
+ let ext = +document.getElementById('exit').value;
+ let sd = document.getElementById('side').value;
+ if(ent && ext){
+  let raw=(ext - ent)*(sd==="Buy"?1:-1);
+  document.getElementById('pnl').value=(capital*(raw/ent)*payout).toFixed(2);
+ }
+}
+
+function addTrade(){
+ let pnlVal = +document.getElementById('pnl').value;
+ if(isNaN(pnlVal)) return alert("يرجى إدخال بيانات صحيحة");
+ 
+ trades.push({
+  date:document.getElementById('date').value || new Date().toISOString().split('T')[0],
+  symbol:document.getElementById('symbol').value || "Asset",
+  side:document.getElementById('side').value,
+  pnl:pnlVal
+ });
+ localStorage.setItem("trades",JSON.stringify(trades));
+ renderAll(); show("dash");
+}
+
+function delTrade(i){
+ if(confirm("هل أنت متأكد من حذف هذه الصفقة؟")){
+  trades.splice(i,1);
+  localStorage.setItem("trades",JSON.stringify(trades));
+  renderAll();
+ }
+}
+
+function renderAll(){
+ let acc=capital, peak=capital, dd=0, net=0, wins=0;
+ let winSum=0, lossSum=0;
+ tbody.innerHTML=""; let eq=[capital];
+ 
+ trades.forEach((t,i)=>{
+  acc+=t.pnl; net+=t.pnl;
+  if(t.pnl > 0) { wins++; winSum += t.pnl; } else { lossSum += Math.abs(t.pnl); }
+  peak=Math.max(peak,acc);
+  dd=Math.min(dd, ((acc-peak)/peak)*100);
+  eq.push(acc);
+  tbody.innerHTML+=`<tr>
+   <td>${t.date}</td><td>${t.symbol}</td><td>${t.side}</td>
+   <td style="color:${t.pnl>=0?'#22c55e':'#ef4444'}">${t.pnl.toFixed(2)}</td>
+   <td><button onclick="delTrade(${i})">✖</button></td>
+  </tr>`;
+ });
+
+ capDash.textContent=acc.toFixed(2);
+ netDash.textContent=( (net/capital)*100 ).toFixed(2)+"%";
+ ddDash.textContent=dd.toFixed(2)+"%";
+ 
+ updateGauges(wins, trades.length, winSum, lossSum);
+ renderChart(eq); renderCalendar();
+}
+
+function updateGauges(wins, total, winSum, lossSum){
+ // 1. Win Rate Gauge
+ let wr = total > 0 ? (wins/total)*100 : 0;
+ let wrDeg = (wr/100)*180;
+ document.getElementById('winRateNeedle').style.transform = `rotate(${wrDeg-90}deg)`;
+ document.getElementById('winRateArc').style.background = `conic-gradient(var(--accent) 0deg, var(--accent) ${wrDeg}deg, #334155 ${wrDeg}deg 180deg)`;
+ document.getElementById('winRateTxt').textContent = wr.toFixed(1) + "%";
+
+ // 2. Profit Factor Gauge
+ let pf = lossSum > 0 ? (winSum/lossSum) : (winSum > 0 ? 3 : 0);
+ let pfDisplay = Math.min(pf, 3); // كحد أقصى للرسم 3
+ let pfDeg = (pfDisplay/3)*180;
+ document.getElementById('riskNeedle').style.transform = `rotate(${pfDeg-90}deg)`;
+ document.getElementById('riskArc').style.background = `conic-gradient(var(--warn) 0deg, var(--warn) ${pfDeg}deg, #334155 ${pfDeg}deg 180deg)`;
+ document.getElementById('profitFactorTxt').textContent = pf.toFixed(2);
+}
+
+function calcRisk(){
+ let cap = +document.getElementById('riskCap').value;
+ let pct = +document.getElementById('riskPct').value;
+ let sl = +document.getElementById('slPips').value;
+ if(cap && pct && sl){
+  let riskAmt = cap * (pct/100);
+  let lotSize = riskAmt / sl; 
+  document.getElementById('riskResult').innerHTML = `قيمة المخاطرة: <b style="color:var(--danger)">${riskAmt.toFixed(2)}$</b><br>حجم اللوت المقترح: <b style="color:var(--accent)">${lotSize.toFixed(2)}</b>`;
+ }
+}
+
+function exportToExcel(){
+ const ws = XLSX.utils.json_to_sheet(trades);
+ const wb = XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb, ws, "Trades");
+ XLSX.writeFile(wb, "My_Trading_Journal.xlsx");
+}
+
+function askAI(){
+ if(trades.length < 3) {
+  document.getElementById('aiOut').textContent = "أضف 3 صفقات على الأقل ليتمكن المساعد من تحليل أدائك.";
+  return;
+ }
+ let winRate = (trades.filter(t=>t.pnl>0).length / trades.length)*100;
+ let advice = winRate > 50 ? "أداؤك ممتاز! حافظ على إدارة المخاطر." : "تحذير: نسبة الخسارة مرتفعة، راجع استراتيجية الدخول الخاصة بك.";
+ document.getElementById('aiOut').innerHTML = `<b>تحليل الأداء:</b><br>• نسبة النجاح: ${winRate.toFixed(1)}%<br>• النصيحة: ${advice}`;
+}
+
+function renderChart(eq){
+ if(chart) chart.destroy();
+ chart=new Chart(document.getElementById('equity'),{
+  type:"line",
+  data:{
+   labels:eq.map((_,i)=>i),
+   datasets:[{label:"Equity",data:eq,borderColor:"#22c55e",fill:true,backgroundColor:"rgba(34,197,94,0.1)",tension:0.3}]
+  },
+  options: { responsive: true, plugins: { legend: { display: false } } }
+ });
+}
+
+function renderCalendar(){
+ cal.innerHTML="";
+ let y=calDate.getFullYear(),m=calDate.getMonth();
+ calMonth.textContent=`${y}-${m+1}`;
+ ["ح","ن","ث","ر","خ","ج","س"].forEach(d=>cal.innerHTML+=`<div class="day-name">${d}</div>`);
+ let f=new Date(y,m,1).getDay();
+ for(let i=0;i<f;i++) cal.innerHTML+=`<div></div>`;
+ let days=new Date(y,m+1,0).getDate();
+ for(let d=1;d<=days;d++){
+  let dayTrades = trades.filter(t=>{let dt=new Date(t.date);return dt.getFullYear()==y&&dt.getMonth()==m&&dt.getDate()==d});
+  let sum=dayTrades.reduce((a,b)=>a+b.pnl,0);
+  cal.innerHTML+=`<div class="day ${sum>0?'win':sum<0?'loss':''}">${d}<br><b>${sum!=0?sum.toFixed(0):''}</b></div>`;
+ }
+}
+
+function prevMonth(){calDate.setMonth(calDate.getMonth()-1);renderCalendar()}
+function nextMonth(){calDate.setMonth(calDate.getMonth()+1);renderCalendar()}
+
+function saveSettings(){
+ capital = +document.getElementById('setCapital').value;
+ payout = +document.getElementById('setPayout').value;
+ localStorage.setItem("capital", capital);
+ localStorage.setItem("payout", payout);
+ renderAll();
+ alert("تم الحفظ!");
+}
+
+function show(id){
+ document.querySelectorAll(".card").forEach(c=>c.classList.add("hidden"));
+ document.getElementById(id).classList.remove("hidden");
+ if(window.innerWidth < 768) toggleMenu();
+}
+
+function toggleMenu(){sidebar.classList.toggle("show")}
+
+renderAll();
+</script>
+</body>
+</html>
